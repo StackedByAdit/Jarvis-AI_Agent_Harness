@@ -10,7 +10,7 @@ import { tools } from "./tools/index.ts";
 
 const usage = `Jarvis — terminal AI assistant
 
-Usage: mypi -p <prompt> [options]
+Usage: mypi -p <prompt> [options] (alias: jarvis)
 
   -p, --prompt <text>     Ask one question about the current project
       --provider <name>  ${providerNames.join(", ")} (default: groq)
@@ -131,7 +131,7 @@ async function main() {
       (values.yolo ? "Commands run automatically without asking for approval." : "Each command runs only after the user approves it.")
     : 'This session has read-only file tools. Jarvis can modify files through Bash in an interactive terminal if started without --no-shell. Each command requires approval.';
   const system = [
-    "You are Jarvis, a terminal AI assistant. Your executable is mypi (spelled m-y-p-i).",
+    "You are Jarvis, a terminal AI assistant. Your executable is mypi (spelled m-y-p-i), also available as jarvis.",
     "Answer capability questions from this session context without inspecting files. Describe Jarvis using only the tools and commands stated here.",
     shellCapability,
   ].join("\n");

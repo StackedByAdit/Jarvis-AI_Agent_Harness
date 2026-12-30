@@ -18,7 +18,7 @@ mypi --version
 mypi --help
 ```
 
-If you already have the `.tgz` package, start at the global install command and use the filename you received. To update a source install, pull the branch and repeat the `npm ci`, `npm pack`, and global install steps. To remove Jarvis, run `npm uninstall -g @stackedbyadit/jarvis-cli`.
+Both `jarvis` and `mypi` run the same CLI. If you already have the `.tgz` package, start at the global install command and use the filename you received. To update a source install, check out the intended release revision and repeat the `npm ci`, `npm pack`, and global install steps. To remove Jarvis, run `npm uninstall -g @stackedbyadit/jarvis-cli`.
 
 ## Set up a provider
 

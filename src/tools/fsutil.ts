@@ -118,7 +118,7 @@ export async function* walk(root: string, opts: WalkOptions = {}): AsyncGenerato
     try {
       entries = await readdir(dir, { withFileTypes: true });
     } catch {
-      return;
+      throw new Error("Incomplete search: could not list a project directory.");
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {

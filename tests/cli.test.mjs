@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const bin = process.env.JARVIS_TEST_BIN || fileURLToPath(new URL("../bin/mypi.js", import.meta.url));
+const dist = resolve(bin, "../../dist");
+const { globToRegExp } = await import(pathToFileURL(join(dist, "tools/fsutil.js")));
+const { tools } = await import(pathToFileURL(join(dist, "tools/index.js")));
+const { bashTool } = await import(pathToFileURL(join(dist, "tools/bash.js")));
+const { runAgent } = await import(pathToFileURL(join(dist, "agent/loop.js")));
 const mock = new URL("./mock-providers.mjs", import.meta.url).href;
 const defaultConfigDir = mkdtempSync(join(tmpdir(), "jarvis-test-config-"));
 after(() => rmSync(defaultConfigDir, { recursive: true, force: true }));
@@ -193,6 +198,90 @@ test("provider errors retain status without credentials or request details", () 
   }
 });
 
+test("recursive globs match zero or more directories and single stars stay local", () => {
+  for (const [pattern, matches] of [
+    ["src/**", [1, 2, 3]], ["src/**/*", [1, 2, 3]], ["**/*.ts", [0, 1, 2]],
+    ["**/*.test.ts", [2]], ["src/**/*.ts", [1, 2]], ["*.ts", [0]], ["src/*", [1]],
+    ["src\\sub\\**", [2, 3]],
+  ]) {
+    const paths = ["a.ts", "src/a.ts", "src/sub/a.test.ts", "src/sub/deep/a.js"];
+    assert.deepEqual(paths.flatMap((path, i) => globToRegExp(pattern).test(path) ? [i] : []), matches, pattern);
+  }
+});
+
+test("file tools bound text and exclude binary, private and external paths", async (t) => {
+  const cwd = createProject(t);
+  const original = process.cwd();
+  process.chdir(cwd);
+  try {
+    const { read, grep, ls, find } = Object.fromEntries(tools.map(tool => [tool.name, tool.execute]));
+    for (const path of ["big.txt", "binary.txt"]) {
+      writeFileSync(path, path === "big.txt" ? "hit".repeat(1800000) : "hit\0");
+      await assert.rejects(read({ path }), /5 MiB|binary/);
+      assert.match(await grep({ path, pattern: "hit" }), /skipped.*(binary|oversized)/i);
+    }
+    const path = "lines.txt";
+    writeFileSync(path, "hit\n".repeat(20000));
+    const page = await read({ path });
+    assert.ok(page.length < 52000);
+    assert.match(page, /startLine=12801/);
+    assert.equal(await read({ path, startLine: 12801, endLine: 12802 }), "hit\nhit\n");
+    assert.match(await grep({ path, pattern: "hit", maxMatches: 1e9 }), /truncated at 500 matches/);
+    writeFileSync(path, ("x".repeat(10000) + "\n").repeat(100));
+    const matches = await grep({ path, pattern: "x" });
+    assert.ok(matches.length < 52000);
+    assert.match(matches, /^lines.txt:1:x+ \[line truncated\]/);
+    assert.match(matches, /output limit/);
+
+    symlinkSync(defaultConfigDir, "outside", "junction");
+    for (const name of [".env.local", ".git", ".npmrc", "id_ed25519", "credentials.json", "private-key.pem", "private.pem", ".aws", "service-account.json", "outside"]) {
+      if (name !== "outside") writeFileSync(name, "private fixture");
+      for (const tool of tools) {
+        await assert.rejects(tool.execute({ path: name, includeHidden: true }), /only access the current project/);
+      }
+    }
+    writeFileSync("public.pem", "public fixture");
+    for (const list of [ls, find]) {
+      const output = await list({ includeHidden: true, glob: "**" });
+      assert.deepEqual(output.split("\n").sort(), ["big.txt", "binary.txt", "lines.txt", "notes.txt", "public.pem"]);
+    }
+    assert.equal(await grep({ pattern: "private fixture" }), "[skipped: 1 binary, 1 oversized, 0 unreadable]");
+    await assert.rejects(grep({ pattern: "[" }), SyntaxError);
+    await assert.rejects(find({ regex: "[" }), SyntaxError);
+    writeFileSync(path, "a\n".repeat(500));
+    assert.doesNotMatch(await grep({ path, pattern: "a" }), /truncated/);
+    writeFileSync(path, "a".repeat(51199) + "\u{1f600}tail");
+    const cut = await read({ path });
+    assert.ok(cut.isWellFormed());
+    assert.match(cut, /remainder skipped/);
+    writeFileSync(path, "a".repeat(1999) + "\u{1f600}");
+    assert.ok((await grep({ path, pattern: "a" })).isWellFormed());
+  } finally {
+    process.chdir(original);
+  }
+});
+
+test("invalid fields never reach a tool implementation", async () => {
+  let executions = 0;
+  const invalid = {
+    read: [{}, { path: null }, { path: ["notes.txt"] }, { path: "" }, { path: "x", startLine: 0 }],
+    stat: [{}, { path: 42 }], grep: [{}, { pattern: [] }, { pattern: "[" }, { pattern: "x", ignoreCase: "false" }],
+    find: [{}, { regex: "[" }, { glob: "*", type: "bad" }], ls: [{ includeHidden: "false" }, { maxDepth: 0 }],
+    bash: [{ command: ["echo"] }, { command: "echo", timeout: "1" }, { command: " " }],
+  };
+  const calls = Object.entries(invalid).flatMap(([name, cases]) =>
+    cases.map((args, i) => ({ type: "toolCall", name, id: name + i, arguments: args })));
+  const messages = [];
+  const provider = { async *stream() {
+    const content = messages.length ? [{ type: "text", text: "ok" }] : calls;
+    yield { type: "done", message: { role: "assistant", content, stopReason: messages.length ? "stop" : "toolUse" } };
+  } };
+  await runAgent({ provider, messages, model: "test", onEvent() {},
+    tools: [...tools, bashTool].map(tool => ({ ...tool, async execute() { executions++; return "unexpected"; } })) });
+  assert.equal(executions, 0);
+  assert.equal(messages.filter(m => m.isError).length, calls.length);
+});
+
 test("last turn never starts an approved command or a batch", (t) => {
   const cwd = createProject(t);
   for (const [mode, provider] of [["approve", "openai"], ["read", "anthropic"]]) {
@@ -203,6 +292,27 @@ test("last turn never starts an approved command or a batch", (t) => {
     assert.match(result.stderr, /Turn limit reached.*no tools/i);
   }
   assert.equal(run(["-p", "test", "--max-turns", "1"], { cwd, mode: "answer" }).status, 0);
+});
+
+test("Bash deadlines bound pipe drain and stop delayed writes", async (t) => {
+  const cwd = createProject(t);
+  const original = process.cwd();
+  process.chdir(cwd);
+  try {
+    writeFileSync("delay.cjs", "setTimeout(() => require('fs').writeFileSync('late', 'x'), 2200)");
+    for (const command of ["node delay.cjs; echo done", "sleep 3; echo late > late"]) {
+      const start = Date.now();
+      await assert.rejects(bashTool.execute({ command, timeout: 0.5 }), /timed out after 0.5s/);
+      assert.ok(Date.now() - start < 2500, command);
+    }
+    const running = bashTool.execute({ command: "node delay.cjs; echo cancelled > late" });
+    setTimeout(() => process.emit("SIGINT"), 400);
+    await assert.rejects(running, { name: "AbortError" });
+    await new Promise(resolve => setTimeout(resolve, 3100));
+    assert.equal(existsSync("late"), false);
+  } finally {
+    process.chdir(original);
+  }
 });
 
 test("missing trailers and malformed envelopes fail without dispatch", (t) => {
@@ -249,5 +359,26 @@ test("bad path fields cannot select matching files", (t) => {
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stderr, /Error.*path/);
     assert.doesNotMatch(result.stderr, /Running read/);
+  }
+});
+
+test("changing results reach the default limit, identical batches stop early", async () => {
+  for (const changing of [true, false]) {
+    let turns = 0;
+    let executions = 0;
+    const provider = { async *stream() {
+      turns++;
+      const content = ["a", "b"].map(id => ({ type: "toolCall", name: "poll", id: id + turns,
+        arguments: turns % 2 ? { a: 1, b: 2 } : { b: 2, a: 1 } }));
+      yield { type: "done", message: { role: "assistant", content, stopReason: "toolUse" } };
+    } };
+    const poll = { name: "poll", parameters: {}, async execute() {
+      executions++;
+      return changing ? String(executions) : "same";
+    } };
+    await assert.rejects(runAgent({ provider, model: "test", messages: [], tools: [poll], onEvent() {} }),
+      changing ? /Turn limit reached \(25\)/ : /3 identical turns/);
+    assert.equal(turns, changing ? 25 : 3);
+    assert.equal(executions, changing ? 48 : 6);
   }
 });

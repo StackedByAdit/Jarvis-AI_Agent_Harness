@@ -77,7 +77,7 @@ Use `mypi --key-file /path/to/.env -p "Explain how this project starts"` to choo
 | Explore a project | List directory contents and find files or folders by name, glob, or regular expression. |
 | Read and search code | Open text files and search their contents with a regular expression. Search results include file names and line numbers. |
 | Inspect files | Check the type, size, timestamps, and permissions of a file or directory. |
-| Run Bash on request | Propose terminal commands in an interactive terminal. Each command needs your approval. |
+| Run Bash on request | Propose terminal commands in an interactive terminal. Each command needs your approval by default. |
 | Follow the work | Read the streamed answer on standard output. Tool activity and token usage appear on standard error. |
 
 Each invocation starts a fresh session. Use `--model` to select another tool-capable model. `--max-turns` counts model turns including the final answer (default 25, positive safe integers only). At 1, Jarvis can answer directly. If the last turn requests tools, Jarvis exits 1 before starting that batch. Earlier commands may already have run. Three consecutive identical batches with identical results stop the run.
@@ -92,7 +92,9 @@ mypi --provider anthropic -p "Walk me through the data flow from request to resp
 
 ## Shell commands and project data
 
-Run Jarvis from the project folder you want it to inspect. Its built-in file tools are read-only. They check that resolved paths stay inside that folder and skip `.git` and `.env` files, including `.env.*`. Jarvis sends your prompt and the contents returned by its tools to the selected provider. Review your provider’s data policy before using it on private code.
+Use `mypi --yolo -p "Run the tests and fix failures"` to allow every Bash command for one run without prompts. Jarvis logs commands to stderr. **Use only with trusted projects and prompts.** Commands can change files outside the project and access the network. This mode requires an interactive terminal and cannot be combined with `--no-shell` or `--allow-shell`.
+
+Run Jarvis from the project folder you want it to inspect. Its built-in file tools are read-only. They check that resolved paths stay inside that folder and skip `.git` and `.env` files, including `.env.*`. Common credential paths such as `.ssh`, `.aws`, `.npmrc`, private key names and `credentials.json` are excluded even with `includeHidden`. These name checks cannot detect every secret. Jarvis sends your prompt and the contents returned by its tools to the selected provider. Review your provider’s data policy before using it on private code.
 
 Read and grep accept UTF-8 text files up to 5 MiB and return up to 51,200 characters plus truncation notices. Ask for a line range to continue reading (`startLine` and `endLine` are inclusive, starting at 1). An overlong line loses its remaining text. Grep reports skipped files and returns at most 500 matches with 2,000 characters per matching line. Listings and find results also have a 51,200-character page limit. Continue with the suggested `offset`.
 

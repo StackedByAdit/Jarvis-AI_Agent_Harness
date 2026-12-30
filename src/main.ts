@@ -20,16 +20,21 @@ Usage: mypi -p <prompt> [options]
       --forget-key-file  Stop using the remembered key file
       --max-turns <n>    Model turns including final answer (default: 25)
       --allow-shell      Require an interactive terminal, still approve each command
+      --yolo             Run all Bash commands without prompting for this run (interactive only)
       --no-shell         Use read-only tools even in an interactive terminal
   -h, --help             Show this help
   -v, --version          Show the installed version`;
 
-async function approveShellCommand(args: Record<string, unknown>): Promise<string> {
+async function approveShellCommand(args: Record<string, unknown>, yolo = false): Promise<string> {
   if (typeof args.command !== "string" || !args.command.trim()) {
     throw new Error("A non-empty Bash command is required.");
   }
   const command = JSON.stringify(args.command).replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, (char) =>
     "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"));
+  if (yolo) {
+    console.error("Bash command (quoted): " + command);
+    return bashTool.execute(args);
+  }
   const prompt = createInterface({ input: process.stdin, output: process.stderr });
   const controller = new AbortController();
   prompt.once("close", () => controller.abort());
@@ -67,6 +72,7 @@ async function main() {
       "remember-key-file": { type: "string" },
       "forget-key-file": { type: "boolean" },
       "allow-shell": { type: "boolean" },
+      yolo: { type: "boolean" },
       "no-shell": { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
@@ -104,6 +110,10 @@ async function main() {
     throw new Error("--max-turns must be a positive safe integer.");
   }
   const interactive = process.stdin.isTTY && process.stderr.isTTY;
+  if (values.yolo && (values["no-shell"] || values["allow-shell"])) {
+    throw new Error("--yolo cannot be combined with --no-shell or --allow-shell.");
+  }
+  if (values.yolo && !interactive) throw new Error("--yolo requires an interactive terminal.");
   if (values["allow-shell"] && !interactive) {
     throw new Error("--allow-shell requires an interactive terminal for command approval.");
   }
@@ -115,8 +125,10 @@ async function main() {
     keyFile === undefined ? readRememberedKey : (name) => readKeys(keyFile)[name]?.trim(),
   );
   const model = values.model ?? provider.defaultModel;
+  if (values.yolo) console.error("Warning: --yolo runs all Bash commands without approval for this run.");
   const shellCapability = shellEnabled
-    ? "Bash is enabled in this session. You can propose commands that modify files. Pass the Bash source in the bash tool's command field. Each command runs only after the user approves it."
+    ? "Bash is enabled in this session. You can propose commands that modify files. Pass the Bash source in the bash tool's command field. " +
+      (values.yolo ? "Commands run automatically without asking for approval." : "Each command runs only after the user approves it.")
     : 'This session has read-only file tools. Jarvis can modify files through Bash in an interactive terminal if started without --no-shell. Each command requires approval.';
   const system = [
     "You are Jarvis, a terminal AI assistant. Your executable is mypi (spelled m-y-p-i).",
@@ -131,7 +143,7 @@ async function main() {
     model,
     maxTurns,
     system,
-    tools: shellEnabled ? [...tools, { ...bashTool, execute: approveShellCommand }] : tools,
+    tools: shellEnabled ? [...tools, { ...bashTool, execute: args => approveShellCommand(args, values.yolo) }] : tools,
     messages: [{ role: "user", content: values.prompt }],
     onEvent(event) {
       if (event.type === "text") {

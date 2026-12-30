@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import type { Tool } from "../types.ts";
 
 export function findBash(): string {
@@ -34,7 +34,16 @@ function runBash(command: string, timeoutMs: number): Promise<string> {
         delete env[key];
       }
     }
-    const child = spawn(findBash(), ["-c", command], {
+    const bash = findBash();
+    // Git's MSYS process group can outlive Windows taskkill /T.
+    const bin = /[\\/]usr[\\/]bin[\\/]/i.test(bash) ? dirname(bash) : join(dirname(bash), "../usr/bin");
+    const msys = windows && existsSync(join(bin, "timeout.exe"));
+    if (msys) {
+      const path = Object.keys(env).find(key => key.toUpperCase() === "PATH") ?? "PATH";
+      env[path] = [join(bin, "../../mingw64/bin"), bin, env[path]].join(delimiter);
+    }
+    const args = msys ? ["-s", "KILL", String(timeoutMs / 1000), "/usr/bin/bash", "-c", command] : ["-c", command];
+    const child = spawn(msys ? join(bin, "timeout.exe") : bash, args, {
       env,
       detached: !windows,
       windowsHide: true,
@@ -43,6 +52,7 @@ function runBash(command: string, timeoutMs: number): Promise<string> {
     let output = Buffer.alloc(0);
     let truncated = false;
     let timedOut = false;
+    let cancelled = false;
 
     function capture(chunk: Buffer) {
       truncated ||= output.length + chunk.length > MAX_BYTES;
@@ -51,13 +61,16 @@ function runBash(command: string, timeoutMs: number): Promise<string> {
     child.stdout.on("data", capture);
     child.stderr.on("data", capture);
 
-    const timer = setTimeout(() => {
-      timedOut = true;
+    function terminate() {
+      child.stdout.destroy();
+      child.stderr.destroy();
       if (!child.pid) return;
       if (windows) {
+        if (child.exitCode !== null) return;
         const killTree = spawn("taskkill", ["/F", "/T", "/PID", String(child.pid)], {
           windowsHide: true,
           stdio: "ignore",
+          timeout: 1000,
         });
         killTree.once("error", () => child.kill("SIGKILL"));
         killTree.once("exit", (code) => {
@@ -70,7 +83,21 @@ function runBash(command: string, timeoutMs: number): Promise<string> {
       } catch {
         child.kill("SIGKILL");
       }
-    }, timeoutMs);
+    }
+    function cancel() {
+      cancelled = true;
+      if (!msys || !child.pid || child.exitCode !== null) return terminate();
+      const alarm = spawn(join(bin, "kill.exe"), ["-W", "-ALRM", String(child.pid)], {
+        windowsHide: true, stdio: "ignore", timeout: 1000,
+      });
+      alarm.once("error", terminate);
+      alarm.once("exit", code => { if (code !== 0) terminate(); });
+    }
+    process.once("SIGINT", cancel);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      terminate();
+    }, timeoutMs + (msys ? 500 : 0));
 
     child.once("error", (error) => {
       clearTimeout(timer);
@@ -78,6 +105,10 @@ function runBash(command: string, timeoutMs: number): Promise<string> {
     });
     child.once("close", (code, signal) => {
       clearTimeout(timer);
+      process.off("SIGINT", cancel);
+      if (cancelled) return reject(new DOMException("Bash cancelled.", "AbortError"));
+      // Git Bash reports SIGKILL as the MSYS wait status (9 << 8).
+      timedOut ||= msys && code === 2304;
       const lines = output.toString("utf8").split("\n");
       const prefix = truncated || lines.length > MAX_LINES ? "[truncated: showing the end of the output]\n" : "";
       const status = timedOut ? "timed out after " + timeoutMs / 1000 + "s" : "exit: " + (code ?? signal);

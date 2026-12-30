@@ -14,12 +14,12 @@ export const findTool: Tool = {
       glob: { type: "string", description: "Glob pattern to match against the relative path, e.g. '**/*.ts'" },
       regex: { type: "string", description: "Regex to match against the relative path" },
       path: { type: "string", description: "Directory to search under, relative to the current folder (default '.')" },
-      type: { type: "string", description: "Filter by 'file' or 'dir' (default: both)" },
+      type: { type: "string", enum: ["file", "dir"], description: "Filter by 'file' or 'dir' (default: both)" },
       includeHidden: { type: "boolean", description: "Include dotfiles/dot-directories (default false)" },
     },
   },
   async execute(args) {
-    const root = await resolveWorkspacePath(String(args.path ?? "."));
+    const root = await resolveWorkspacePath(args.path === undefined ? "." : args.path);
     const name = args.name ? String(args.name) : undefined;
     const globPattern = args.glob ? String(args.glob) : undefined;
     const regexPattern = args.regex ? String(args.regex) : undefined;
@@ -27,20 +27,13 @@ export const findTool: Tool = {
     const includeHidden = Boolean(args.includeHidden);
 
     if (!name && !globPattern && !regexPattern) {
-      return "error: provide at least one of 'name', 'glob', or 'regex'";
+      throw new Error("Provide at least one of name, glob or regex.");
     }
 
     await assertDirectory(root);
 
     const globRe = globPattern ? globToRegExp(globPattern) : undefined;
-    let regexRe: RegExp | undefined;
-    if (regexPattern) {
-      try {
-        regexRe = new RegExp(regexPattern);
-      } catch (e) {
-        return `invalid regex: ${e instanceof Error ? e.message : String(e)}`;
-      }
-    }
+    const regexRe = regexPattern ? new RegExp(regexPattern) : undefined;
 
     const results: string[] = [];
     for await (const entry of walk(root, { includeHidden })) {

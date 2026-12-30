@@ -80,7 +80,9 @@ Use `mypi --key-file /path/to/.env -p "Explain how this project starts"` to choo
 | Run Bash on request | Propose terminal commands in an interactive terminal. Each command needs your approval. |
 | Follow the work | Read the streamed answer on standard output. Tool activity and token usage appear on standard error. |
 
-Each invocation starts a fresh session and runs one prompt. You can choose a provider and override its default with any model ID on your account that supports tool calls.
+Each invocation starts a fresh session. Use `--model` to select another tool-capable model. `--max-turns` counts model turns including the final answer (default 25, positive safe integers only). At 1, Jarvis can answer directly. If the last turn requests tools, Jarvis exits 1 before starting that batch. Earlier commands may already have run. Three consecutive identical batches with identical results stop the run.
+
+A turn can include multiple tools and SDK retries. The limit does not cap requests, context size or spending. Cumulative token counts on stderr use reported usage, including cached inputs. Missing data produces unknown or partial totals. Exit 0 means the conversation finished. Check stderr for tool failures even on success. Streamed output can be partial on failure.
 
 ```sh
 mypi -p "Find where the API routes are registered and show the relevant files"

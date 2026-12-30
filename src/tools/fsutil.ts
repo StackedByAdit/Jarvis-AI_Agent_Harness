@@ -3,15 +3,25 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export const DEFAULT_IGNORES = [".git", "node_modules", "dist", "build", ".next", "coverage"];
 
+const PRIVATE_NAMES = new Set([
+  ".git", ".ssh", ".aws", ".azure", ".kube", ".gnupg", ".docker", ".npmrc", ".netrc", "_netrc",
+  ".pypirc", ".git-credentials", ".gitconfig", ".pgpass", ".boto", "kubeconfig", "auth.json",
+  "credentials", "credentials.json", "application_default_credentials.json", "credentials.db", "access_tokens.db",
+]);
+
 function isPrivateName(name: string): boolean {
-  return /^(\.git$|\.env(?:$|\.))/i.test(name);
+  return PRIVATE_NAMES.has(name.toLowerCase()) || /^\.env(?:$|\.)/i.test(name)
+    || /^id_(rsa|dsa|ecdsa|ed25519)(?:_sk)?$/i.test(name)
+    || /(?:^|[-_.])(private|privkey|private[-_]?key|key|id_rsa)\.pem$/i.test(name)
+    || /\.(key|p12|pfx|ppk)$/i.test(name)
+    || /^(service[-_]?account(?:[-_]?key)?|client_secret(?:_[\w-]+)?)\.json$/i.test(name);
 }
 
 function assertWorkspacePath(root: string, target: string): void {
   const path = relative(root, target);
   const parts = path.split(sep);
   if (isAbsolute(path) || parts[0] === ".." || parts.some(isPrivateName)) {
-    throw new Error("File tools can only access the current project, excluding .env files and .git.");
+    throw new Error("File tools can only access the current project, excluding .env files, .git and sensitive paths.");
   }
 }
 

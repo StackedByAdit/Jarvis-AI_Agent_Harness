@@ -23,7 +23,7 @@ const providers = {
       "openai",
       "https://api.openai.com/v1",
       apiKey,
-      "gpt-4o-mini",
+      "gpt-6-luna",
     ),
 };
 

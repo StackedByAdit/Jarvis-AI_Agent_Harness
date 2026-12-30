@@ -27,9 +27,11 @@ Set the key for the provider you want to use. Groq is the default. Each request 
 | `--provider` | API key variable | Default model |
 | --- | --- | --- |
 | `groq` | `GROQ_API_KEY` | `qwen/qwen3.8-27b` |
-| `openai` | `OPENAI_API_KEY` | `gpt-4o-mini` |
+| `openai` | `OPENAI_API_KEY` | `gpt-6-luna` |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5` |
 | `anthropic-openai` | `ANTHROPIC_API_KEY` | `claude-sonnet-5` |
+
+Provider tests use simulated streams. Verify live access before relying on a route. Groq lists the Qwen default as preview. OpenAI Luna uses `reasoning_effort=none` for Chat Completions tools. The Anthropic OpenAI-compatible route is experimental.
 
 Get a key from the [Groq console](https://console.groq.com/keys), [OpenAI platform](https://platform.openai.com/api-keys), or [Claude Console](https://platform.claude.com/settings/keys). For Claude, start with `anthropic`, which uses the native Messages API. `anthropic-openai` uses Anthropic’s OpenAI-compatible endpoint.
 
@@ -82,7 +84,7 @@ Each invocation starts a fresh session and runs one prompt. You can choose a pro
 
 ```sh
 mypi -p "Find where the API routes are registered and show the relevant files"
-mypi --provider openai --model gpt-4o-mini -p "Which tests cover the login flow?"
+mypi --provider openai --model gpt-6-luna -p "Which tests cover the login flow?"
 mypi --provider anthropic -p "Walk me through the data flow from request to response"
 ```
 

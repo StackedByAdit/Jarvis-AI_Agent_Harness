@@ -67,6 +67,7 @@ export function createOpenAICompat(name:string, baseURL: string, apiKey:string, 
             const stream = await client.chat.completions.create({
                 model,
                 stream: true,
+                reasoning_effort: name === "openai" && model === "gpt-6-luna" ? "none" : undefined,
                 stream_options: { include_usage: true }, // usage comes in the last chunk
                 tools: tools.length
                     ? tools.map((t) => ({

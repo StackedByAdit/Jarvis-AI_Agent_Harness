@@ -1,4 +1,4 @@
-export type Usage = { input: number; output: number };
+export type Usage = { input?: number; output?: number };
 export type StopReason = "stop" | "length" | "toolUse";
 
 
@@ -29,6 +29,7 @@ export type StreamOptions = {
   messages: Message[];
   model: string;
   system?: string;
+  usage?: Usage;
   tools?:ToolSpec[]
 };
 

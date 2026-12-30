@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { toolCall } from "./tool-call.ts";
 import type {
   ContentBlock,
   Message,
@@ -6,7 +7,6 @@ import type {
   StopReason,
   TextBlock,
   ToolCallBlock,
-  Usage,
 } from "../types.ts";
 
 function toOpenAI(messages: Message[]): OpenAI.ChatCompletionMessageParam[] {
@@ -38,15 +38,36 @@ export function createOpenAICompat(name:string, baseURL: string, apiKey:string, 
     if (!apiKey) {
         throw new Error(`Missing API key for provider "${name}"`);
     }
-    const client = new OpenAI({baseURL, apiKey});
+    const client = new OpenAI({
+        baseURL, apiKey,
+        // The SDK accepts clean EOF even when the SSE completion marker is missing.
+        async fetch(url, init) {
+            const response = await fetch(url, init);
+            if (!response.ok || !response.body) return response;
+            let tail = "";
+            const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+                transform(chunk, controller) {
+                    tail = (tail + Buffer.from(chunk.subarray(-64)).toString("latin1")).slice(-64);
+                    controller.enqueue(chunk);
+                },
+                flush() {
+                    if (!/(?:^|[\r\n])data: ?\[DONE\]\r?\n\r?\n\s*$/.test(tail)) {
+                        throw new Error("Incomplete response: missing stream completion marker. Please retry.");
+                    }
+                },
+            }));
+            return new Response(body, response);
+        },
+    });
     return {
         name,
         defaultModel,
-        async *stream({ messages, model, system, tools = [] }) {
+        async *stream({ messages, model, system, tools = [], usage = {} }) {
             const chat: OpenAI.ChatCompletionMessageParam[] = toOpenAI(messages);
             const stream = await client.chat.completions.create({
                 model,
                 stream: true,
+                reasoning_effort: name === "openai" && model === "gpt-6-luna" ? "none" : undefined,
                 stream_options: { include_usage: true }, // usage comes in the last chunk
                 tools: tools.length
                     ? tools.map((t) => ({
@@ -60,44 +81,48 @@ export function createOpenAICompat(name:string, baseURL: string, apiKey:string, 
             });
             let text = "";
             const calls: { id: string; name: string; args: string }[] = []; // slot = tool_calls[].index
-            let usage: Usage = { input: 0, output: 0 };
-            let stopReason: StopReason = "stop";
+            let stopReason: StopReason | undefined;
             for await (const chunk of stream) {
+                if (!Array.isArray(chunk?.choices)) throw new Error("Invalid provider stream: expected choices.");
                 const choice = chunk.choices[0];
+                if (choice && stopReason) throw new Error("Unexpected data after the response finished.");
                 if (choice?.delta?.content) {
                     text += choice.delta.content;
                     yield { type: "text_delta", delta: choice.delta.content };
                 }
                 for (const tc of choice?.delta?.tool_calls ?? []) {
+                    if (!Number.isSafeInteger(tc.index) || tc.index < 0) throw new Error("Invalid tool call index.");
                     // the first piece of a call brings id + name, later pieces only bring more arguments
                     calls[tc.index] ??= {
-                        id: tc.id ?? `call_${tc.index}`,
+                        id: tc.id ?? "",
                         name: tc.function?.name ?? "",
                         args: "",
                     };
-                    calls[tc.index].args += tc.function?.arguments ?? "";
+                    const fragment = tc.function?.arguments;
+                    if (fragment != null && typeof fragment !== "string") throw new Error("Invalid tool argument fragment.");
+                    calls[tc.index].args += fragment ?? "";
                 }
                 if (choice?.finish_reason === "tool_calls") stopReason = "toolUse";
                 else if (choice?.finish_reason === "length") stopReason = "length";
-                if (chunk.usage) {
-                    usage = {
-                        input: chunk.usage.prompt_tokens,
-                        output: chunk.usage.completion_tokens,
-                    };
+                else if (choice?.finish_reason === "stop") stopReason = "stop";
+                else if (choice?.finish_reason) throw new Error(`Response stopped: ${choice.finish_reason}.`);
+                const groq = "x_groq" in chunk ? chunk.x_groq : undefined;
+                const counts = chunk.usage ?? (groq && typeof groq === "object" && "usage" in groq ? groq.usage : undefined);
+                if (counts && typeof counts === "object") {
+                    if ("prompt_tokens" in counts && typeof counts.prompt_tokens === "number") usage.input = counts.prompt_tokens;
+                    if ("completion_tokens" in counts && typeof counts.completion_tokens === "number") usage.output = counts.completion_tokens;
                 }
             }
+            if (!stopReason || stream.controller.signal.aborted) throw new Error("Incomplete response: stream ended early. Please retry.");
             const content: ContentBlock[] = text ? [{ type: "text", text }] : [];
-            for (const c of calls) {
-                if (c) {
-                    content.push({
-                        type: "toolCall",
-                        id: c.id,
-                        name: c.name,
-                        arguments: c.args ? JSON.parse(c.args) : {},
-                    });
+            if (stopReason === "toolUse") {
+                for (const c of calls) {
+                    if (!c) throw new Error("Incomplete tool call sequence.");
+                    content.push(toolCall(c.id, c.name, c.args));
                 }
+            } else if (stopReason === "stop" && calls.length) {
+                throw new Error("Incomplete tool calls at end of response.");
             }
-            if (content.some((b) => b.type === "toolCall")) stopReason = "toolUse";
             yield {
                 type: "done",
                 message: {

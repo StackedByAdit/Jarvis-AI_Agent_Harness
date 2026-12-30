@@ -1,21 +1,33 @@
-import { readdir, realpath, stat } from "node:fs/promises";
+import { isUtf8 } from "node:buffer";
+import { open, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export const DEFAULT_IGNORES = [".git", "node_modules", "dist", "build", ".next", "coverage"];
 
+const PRIVATE_NAMES = new Set([
+  ".git", ".ssh", ".aws", ".azure", ".kube", ".gnupg", ".docker", ".npmrc", ".netrc", "_netrc",
+  ".pypirc", ".git-credentials", ".gitconfig", ".pgpass", ".boto", "kubeconfig", "auth.json",
+  "credentials", "credentials.json", "application_default_credentials.json", "credentials.db", "access_tokens.db",
+]);
+
 function isPrivateName(name: string): boolean {
-  return /^(\.git$|\.env(?:$|\.))/i.test(name);
+  return PRIVATE_NAMES.has(name.toLowerCase()) || /^\.env(?:$|\.)/i.test(name)
+    || /^id_(rsa|dsa|ecdsa|ed25519)(?:_sk)?$/i.test(name)
+    || /(?:^|[-_.])(private|privkey|private[-_]?key|key|id_rsa)\.pem$/i.test(name)
+    || /\.(key|p12|pfx|ppk)$/i.test(name)
+    || /^(service[-_]?account(?:[-_]?key)?|client_secret(?:_[\w-]+)?)\.json$/i.test(name);
 }
 
 function assertWorkspacePath(root: string, target: string): void {
   const path = relative(root, target);
   const parts = path.split(sep);
   if (isAbsolute(path) || parts[0] === ".." || parts.some(isPrivateName)) {
-    throw new Error("File tools can only access the current project, excluding .env files and .git.");
+    throw new Error("File tools can only access the current project, excluding .env files, .git and sensitive paths.");
   }
 }
 
-export async function resolveWorkspacePath(path: string): Promise<string> {
+export async function resolveWorkspacePath(path: unknown): Promise<string> {
+  if (typeof path !== "string" || !path.trim()) throw new Error("Expected a non-empty path.");
   const cwd = process.cwd();
   const target = resolve(cwd, path);
   assertWorkspacePath(cwd, target);
@@ -26,7 +38,7 @@ export async function resolveWorkspacePath(path: string): Promise<string> {
 
 /** Convert a glob pattern (`*`, `?`, `**`) into a RegExp matching forward-slash relative paths. */
 export function globToRegExp(pattern: string): RegExp {
-  const normalized = pattern.split(sep).join("/");
+  const normalized = pattern.replaceAll("\\", "/");
   let out = "";
   for (let i = 0; i < normalized.length; i++) {
     const c = normalized[i];
@@ -34,8 +46,10 @@ export function globToRegExp(pattern: string): RegExp {
       if (normalized[i + 1] === "*") {
         // "**" matches across path segments (including zero directories when followed by "/")
         i++;
-        if (normalized[i + 1] === "/") i++;
-        out += "(?:.*/)?";
+        if (normalized[i + 1] === "/") {
+          i++;
+          out += "(?:.*/)?";
+        } else out += ".*";
       } else {
         out += "[^/]*";
       }
@@ -48,6 +62,49 @@ export function globToRegExp(pattern: string): RegExp {
     }
   }
   return new RegExp(`^${out}$`);
+}
+
+export const MAX_OUTPUT = 50 * 1024;
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+export async function readTextFile(path: string): Promise<string> {
+  const info = await stat(path);
+  if (!info.isFile()) throw new Error("Read requires a regular file.");
+  if (info.size > MAX_FILE_BYTES) throw new RangeError("File exceeds the 5 MiB limit.");
+  const file = await open(path, "r");
+  try {
+    const buf = Buffer.alloc(info.size);
+    const { bytesRead } = await file.read(buf);
+    if (bytesRead !== info.size) throw new Error("Incomplete file read. Please retry.");
+    if (buf.includes(0) || !isUtf8(buf)) throw new TypeError("Cannot read binary or non-UTF-8 files.");
+    return buf.toString("utf8");
+  } finally {
+    await file.close();
+  }
+}
+
+export function truncateLine(line: string, limit: number) {
+  return line.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
+}
+
+export function listingPage(offset: unknown, limit: number) {
+  const skip = typeof offset === "number" ? offset : 0;
+  const lines: string[] = [];
+  let seen = 0;
+  let size = 0;
+  return {
+    lines,
+    add(line: string) {
+      if (seen++ < skip) return true;
+      size += line.length + 1;
+      if (lines.length >= limit || size > MAX_OUTPUT) {
+        lines.push(`[truncated: continue with offset=${skip + lines.length}]`);
+        return false;
+      }
+      lines.push(line);
+      return true;
+    },
+  };
 }
 
 export type WalkEntry = {
@@ -66,7 +123,7 @@ export type WalkOptions = {
 export async function assertDirectory(root: string): Promise<void> {
   const info = await stat(root);
   if (!info.isDirectory()) {
-    throw new Error(`Not a directory: ${root}`);
+    throw new Error(`Not a directory: ${relative(process.cwd(), root) || "."}`);
   }
 }
 
@@ -81,7 +138,7 @@ export async function* walk(root: string, opts: WalkOptions = {}): AsyncGenerato
     try {
       entries = await readdir(dir, { withFileTypes: true });
     } catch {
-      return;
+      throw new Error("Incomplete search: could not list a project directory.");
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {

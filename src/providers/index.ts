@@ -23,7 +23,7 @@ const providers = {
       "openai",
       "https://api.openai.com/v1",
       apiKey,
-      "gpt-4o-mini",
+      "gpt-6-luna",
     ),
 };
 
@@ -46,5 +46,29 @@ export function getProvider(name: string, readKey: (name: string) => string | un
   const keyName = keyNames[provider];
   const key = process.env[keyName]?.trim() || readKey(keyName);
   if (!key) throw new Error(`Set ${keyName} to use ${provider}, or run mypi --remember-key-file <path> once.`);
-  return providers[provider](key);
+  const client = providers[provider](key);
+  return {
+    ...client,
+    async *stream(options) {
+      try {
+        yield* client.stream(options);
+      } catch (error) {
+        if (!(error instanceof Error)) throw new Error("Provider request failed.");
+        if (provider === "anthropic" && !("status" in error) && error.cause instanceof TypeError) {
+          throw new Error("Invalid anthropic stream: the SDK could not reconstruct the message. Please retry.");
+        }
+        const status = "status" in error ? error.status : undefined;
+        if (status === 401) throw new Error(`401 Authentication failed. Check ${keyName}.`);
+        let message = error.message;
+        if ("error" in error && error.error) {
+          let detail: unknown = error.error;
+          if (detail && typeof detail === "object" && "error" in detail) detail = detail.error;
+          const description = detail && typeof detail === "object" && "message" in detail && typeof detail.message === "string"
+            ? detail.message : error.name;
+          message = status ? `${status} ${description}` : description;
+        }
+        throw new Error(message.replaceAll(key, "[redacted]"));
+      }
+    },
+  };
 }

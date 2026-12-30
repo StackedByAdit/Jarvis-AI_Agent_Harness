@@ -101,10 +101,10 @@ async function main() {
   }
   const shellEnabled = interactive && !values["no-shell"];
 
-  const credentials = values["key-file"] === undefined ? undefined : readKeys(values["key-file"]);
+  const keyFile = values["key-file"];
   const provider = getProvider(
     values.provider,
-    credentials ? (name) => credentials[name]?.trim() : readRememberedKey,
+    keyFile === undefined ? readRememberedKey : (name) => readKeys(keyFile)[name]?.trim(),
   );
   const model = values.model ?? provider.defaultModel;
   const shellCapability = shellEnabled

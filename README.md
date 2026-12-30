@@ -116,9 +116,9 @@ Jarvis removes provider keys and common credential variables from the Bash envir
 
 ## Develop and package
 
+From the reviewed source root, use a clean checkout. Each build replaces generated `dist/` files.
+
 ```sh
-git clone --branch feat/cli https://github.com/StackedByAdit/ClaudeCode.git
-cd ClaudeCode
 npm ci
 npm run dev -- --help
 npm test

@@ -4,7 +4,7 @@
   "description": "Terminal AI assistant for exploring codebases with Groq, OpenAI, or Anthropic.",
   "scripts": {
     "dev": "tsx src/main.ts",
-    "build": "tsc",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
     "test": "npm run build && node --test tests/cli.test.mjs",
     "prepare": "npm run build"
   },

@@ -36,7 +36,7 @@ export async function resolveWorkspacePath(path: string): Promise<string> {
 
 /** Convert a glob pattern (`*`, `?`, `**`) into a RegExp matching forward-slash relative paths. */
 export function globToRegExp(pattern: string): RegExp {
-  const normalized = pattern.split(sep).join("/");
+  const normalized = pattern.replaceAll("\\", "/");
   let out = "";
   for (let i = 0; i < normalized.length; i++) {
     const c = normalized[i];
@@ -44,8 +44,10 @@ export function globToRegExp(pattern: string): RegExp {
       if (normalized[i + 1] === "*") {
         // "**" matches across path segments (including zero directories when followed by "/")
         i++;
-        if (normalized[i + 1] === "/") i++;
-        out += "(?:.*/)?";
+        if (normalized[i + 1] === "/") {
+          i++;
+          out += "(?:.*/)?";
+        } else out += ".*";
       } else {
         out += "[^/]*";
       }

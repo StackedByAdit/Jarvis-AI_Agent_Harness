@@ -1,4 +1,5 @@
-import { readdir, realpath, stat } from "node:fs/promises";
+import { isUtf8 } from "node:buffer";
+import { open, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export const DEFAULT_IGNORES = [".git", "node_modules", "dist", "build", ".next", "coverage"];
@@ -25,7 +26,8 @@ function assertWorkspacePath(root: string, target: string): void {
   }
 }
 
-export async function resolveWorkspacePath(path: string): Promise<string> {
+export async function resolveWorkspacePath(path: unknown): Promise<string> {
+  if (typeof path !== "string" || !path.trim()) throw new Error("Expected a non-empty path.");
   const cwd = process.cwd();
   const target = resolve(cwd, path);
   assertWorkspacePath(cwd, target);
@@ -60,6 +62,29 @@ export function globToRegExp(pattern: string): RegExp {
     }
   }
   return new RegExp(`^${out}$`);
+}
+
+export const MAX_OUTPUT = 50 * 1024;
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+export async function readTextFile(path: string): Promise<string> {
+  const info = await stat(path);
+  if (!info.isFile()) throw new Error("Read requires a regular file.");
+  if (info.size > MAX_FILE_BYTES) throw new RangeError("File exceeds the 5 MiB limit.");
+  const file = await open(path, "r");
+  try {
+    const buf = Buffer.alloc(info.size);
+    const { bytesRead } = await file.read(buf);
+    if (bytesRead !== info.size) throw new Error("Incomplete file read. Please retry.");
+    if (buf.includes(0) || !isUtf8(buf)) throw new TypeError("Cannot read binary or non-UTF-8 files.");
+    return buf.toString("utf8");
+  } finally {
+    await file.close();
+  }
+}
+
+export function truncateLine(line: string, limit: number) {
+  return line.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
 }
 
 export type WalkEntry = {

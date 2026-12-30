@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
+import type { Usage } from "./types.ts";
 import { runAgent } from "./agent/loop.ts";
 import { forgetKeyFile, readKeys, readRememberedKey, rememberKeyFile } from "./credentials.ts";
 import { getProvider, providerKeyNames, providerNames } from "./providers/index.ts";
@@ -115,6 +116,8 @@ async function main() {
     shellCapability,
   ].join("\n");
   let printedText = false;
+  const totals: Usage = {};
+  let partial = false;
   await runAgent({
     provider,
     model,
@@ -129,9 +132,17 @@ async function main() {
         console.error(`\nRunning ${event.call.name}`);
       } else if (event.type === "tool_end" && event.isError) {
         console.error(event.result);
-      } else if (event.type === "turn_end") {
-        const { usage, stopReason } = event.message;
-        console.error(`\n${provider.name} / ${model} · ${usage.input} input, ${usage.output} output tokens · ${stopReason}`);
+      } else if (event.type === "turn_end" || event.type === "turn_error") {
+        const { usage, stopReason } = event.type === "turn_end" ? event.message : { usage: event.usage, stopReason: "failed" };
+        partial ||= event.type === "turn_error";
+        for (const key of ["input", "output"] as const) {
+          const count = usage[key];
+          if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0) {
+            totals[key] = (totals[key] ?? 0) + count;
+          } else partial = true;
+        }
+        const counts = `${totals.input ?? "unknown"} input, ${totals.output ?? "unknown"} output tokens`;
+        console.error(`\n${provider.name} / ${model} · total: ${counts}${partial ? " (partial)" : ""} · ${stopReason}`);
       }
     },
   });

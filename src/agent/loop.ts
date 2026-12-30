@@ -4,12 +4,14 @@ import type {
   Provider,
   Tool,
   ToolCallBlock,
+  Usage,
 } from "../types.ts";
 
 export type AgentEvent =
   | { type: "text"; delta: string }
   | { type: "tool_start"; call: ToolCallBlock }
   | { type: "tool_end"; call: ToolCallBlock; result: string; isError: boolean }
+  | { type: "turn_error"; usage: Usage }
   | { type: "turn_end"; message: AssistantMessage }
   | { type: "message"; message: Message };
 
@@ -36,20 +38,30 @@ export async function runAgent(opts: AgentOptions): Promise<void> {
     let assistant: AssistantMessage | undefined;
 
     // Loop read the stream of this model call
-    for await (const event of provider.stream({ messages, model, system, tools })) {
-      if (event.type === "text_delta") {
-        onEvent({ type: "text", delta: event.delta });
-      } else {
-        assistant = event.message;
+    const usage: Usage = {};
+    try {
+      for await (const event of provider.stream({ messages, model, system, tools, usage })) {
+        if (event.type === "text_delta") onEvent({ type: "text", delta: event.delta });
+        else assistant = event.message;
       }
+      if (!assistant) throw new Error("Incomplete response: stream ended early. Please retry.");
+    } catch (error) {
+      onEvent({ type: "turn_error", usage });
+      throw error;
     }
-
-    if (!assistant) throw new Error("Assistant empty");
 
     push(assistant);
     onEvent({ type: "turn_end", message: assistant });
 
-    if (assistant.stopReason !== "toolUse") return;
+    if (assistant.stopReason === "length") {
+      throw new Error("Response truncated at the token limit. Try a narrower prompt.");
+    }
+    const calls = assistant.content.filter((block) => block.type === "toolCall");
+    const hasText = assistant.content.some((block) => block.type === "text" && block.text.trim());
+    if (assistant.stopReason === "stop" && !calls.length && hasText) return;
+    if (assistant.stopReason !== "toolUse" || !calls.length) {
+      throw new Error("Empty or incomplete response. Please retry.");
+    }
 
     // Loop 3 — execute the tool calls of completed assistant message
     for (const call of assistant.content) {

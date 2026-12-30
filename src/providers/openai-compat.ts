@@ -38,7 +38,27 @@ export function createOpenAICompat(name:string, baseURL: string, apiKey:string, 
     if (!apiKey) {
         throw new Error(`Missing API key for provider "${name}"`);
     }
-    const client = new OpenAI({baseURL, apiKey});
+    const client = new OpenAI({
+        baseURL, apiKey,
+        // The SDK accepts clean EOF even when the SSE completion marker is missing.
+        async fetch(url, init) {
+            const response = await fetch(url, init);
+            if (!response.ok || !response.body) return response;
+            let tail = "";
+            const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+                transform(chunk, controller) {
+                    tail = (tail + Buffer.from(chunk.subarray(-64)).toString("latin1")).slice(-64);
+                    controller.enqueue(chunk);
+                },
+                flush() {
+                    if (!/(?:^|[\r\n])data: ?\[DONE\]\r?\n\r?\n\s*$/.test(tail)) {
+                        throw new Error("Incomplete response: missing stream completion marker. Please retry.");
+                    }
+                },
+            }));
+            return new Response(body, response);
+        },
+    });
     return {
         name,
         defaultModel,

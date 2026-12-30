@@ -87,6 +87,26 @@ export function truncateLine(line: string, limit: number) {
   return line.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
 }
 
+export function listingPage(offset: unknown, limit: number) {
+  const skip = typeof offset === "number" ? offset : 0;
+  const lines: string[] = [];
+  let seen = 0;
+  let size = 0;
+  return {
+    lines,
+    add(line: string) {
+      if (seen++ < skip) return true;
+      size += line.length + 1;
+      if (lines.length >= limit || size > MAX_OUTPUT) {
+        lines.push(`[truncated: continue with offset=${skip + lines.length}]`);
+        return false;
+      }
+      lines.push(line);
+      return true;
+    },
+  };
+}
+
 export type WalkEntry = {
   absPath: string;
   relPath: string;

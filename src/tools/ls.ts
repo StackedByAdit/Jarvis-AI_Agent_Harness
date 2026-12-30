@@ -1,5 +1,5 @@
 import type { Tool } from "../types.ts";
-import { assertDirectory, resolveWorkspacePath, walk } from "./fsutil.ts";
+import { assertDirectory, listingPage, resolveWorkspacePath, walk } from "./fsutil.ts";
 
 const LIMIT = 5000;
 
@@ -10,14 +10,15 @@ export const lsTool: Tool = {
   parameters: {
     type: "object",
     properties: {
+      offset: { type: "integer", minimum: 0, description: "Number of matching entries to skip" },
       path: { type: "string", description: "Directory to list, relative to the current folder (default '.')" },
-      maxDepth: { type: "number", description: "How many levels deep to recurse (default: unlimited)" },
+      maxDepth: { type: "integer", minimum: 1, description: "How many levels deep to recurse (default: unlimited)" },
       includeHidden: { type: "boolean", description: "Include dotfiles/dot-directories (default false)" },
       dirsOnly: { type: "boolean", description: "Only list directories (default false)" },
     },
   },
   async execute(args) {
-    const root = await resolveWorkspacePath(String(args.path ?? "."));
+    const root = await resolveWorkspacePath(args.path === undefined ? "." : args.path);
     await assertDirectory(root);
 
     const maxDepth =
@@ -27,15 +28,11 @@ export const lsTool: Tool = {
     const includeHidden = Boolean(args.includeHidden);
     const dirsOnly = Boolean(args.dirsOnly);
 
-    const lines: string[] = [];
+    const page = listingPage(args.offset, LIMIT);
     for await (const entry of walk(root, { maxDepth, includeHidden })) {
       if (dirsOnly && !entry.isDirectory) continue;
-      lines.push(entry.isDirectory ? `${entry.relPath}/` : entry.relPath);
-      if (lines.length >= LIMIT) {
-        lines.push(`[truncated at ${LIMIT} entries]`);
-        break;
-      }
+      if (!page.add(entry.isDirectory ? `${entry.relPath}/` : entry.relPath)) break;
     }
-    return lines.length === 0 ? "(empty)" : lines.join("\n");
+    return page.lines.length === 0 ? "(empty)" : page.lines.join("\n");
   },
 };

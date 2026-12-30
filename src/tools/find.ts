@@ -1,5 +1,5 @@
 import type { Tool } from "../types.ts";
-import { assertDirectory, globToRegExp, resolveWorkspacePath, walk } from "./fsutil.ts";
+import { assertDirectory, globToRegExp, listingPage, resolveWorkspacePath, walk } from "./fsutil.ts";
 
 const LIMIT = 2000;
 
@@ -10,6 +10,7 @@ export const findTool: Tool = {
   parameters: {
     type: "object",
     properties: {
+      offset: { type: "integer", minimum: 0, description: "Number of matching entries to skip" },
       name: { type: "string", description: "Substring to match against file/directory names" },
       glob: { type: "string", description: "Glob pattern to match against the relative path, e.g. '**/*.ts'" },
       regex: { type: "string", description: "Regex to match against the relative path" },
@@ -35,7 +36,7 @@ export const findTool: Tool = {
     const globRe = globPattern ? globToRegExp(globPattern) : undefined;
     const regexRe = regexPattern ? new RegExp(regexPattern) : undefined;
 
-    const results: string[] = [];
+    const page = listingPage(args.offset, LIMIT);
     for await (const entry of walk(root, { includeHidden })) {
       if (typeFilter === "file" && entry.isDirectory) continue;
       if (typeFilter === "dir" && !entry.isDirectory) continue;
@@ -45,13 +46,9 @@ export const findTool: Tool = {
       if (globRe && !globRe.test(entry.relPath)) continue;
       if (regexRe && !regexRe.test(entry.relPath)) continue;
 
-      results.push(entry.isDirectory ? `${entry.relPath}/` : entry.relPath);
-      if (results.length >= LIMIT) {
-        results.push(`[truncated at ${LIMIT} results]`);
-        break;
-      }
+      if (!page.add(entry.isDirectory ? `${entry.relPath}/` : entry.relPath)) break;
     }
 
-    return results.length === 0 ? "(no matches)" : results.join("\n");
+    return page.lines.length === 0 ? "(no matches)" : page.lines.join("\n");
   },
 };

@@ -30,7 +30,11 @@ async function approveShellCommand(args: Record<string, unknown>): Promise<strin
   const prompt = createInterface({ input: process.stdin, output: process.stderr });
   const controller = new AbortController();
   prompt.once("close", () => controller.abort());
-  prompt.once("SIGINT", () => prompt.close());
+  let cancelled = false;
+  prompt.once("SIGINT", () => {
+    cancelled = true;
+    prompt.close();
+  });
   let answer: string;
   try {
     answer = await prompt.question(
@@ -38,6 +42,7 @@ async function approveShellCommand(args: Record<string, unknown>): Promise<strin
       { signal: controller.signal },
     );
   } catch (error) {
+    if (cancelled) throw new DOMException("Shell approval cancelled.", "AbortError");
     if (!controller.signal.aborted) throw error;
     throw new Error("Shell command declined.");
   } finally {

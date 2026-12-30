@@ -92,7 +92,9 @@ Run Jarvis from the project folder you want it to inspect. Its built-in file too
 
 Read and grep accept UTF-8 text files up to 5 MiB and return up to 51,200 characters plus truncation notices. Ask for a line range to continue reading (`startLine` and `endLine` are inclusive, starting at 1). An overlong line loses its remaining text. Grep reports skipped files and returns at most 500 matches with 2,000 characters per matching line. Listings and find results also have a 51,200-character page limit. Continue with the suggested `offset`.
 
-Approved commands run with your operating system permissions in the current folder. They can access other files, use the network, or modify your system. Review the full command before approving. Shell commands default to a 30-second timeout and support up to 120 seconds. The Bash tool returns a bounded tail of the command’s output.
+From an interactive terminal, run `mypi -p "Run git status and summarize the changes"`. Jarvis shows each command and runs it only when you type `yes`. Press Enter, type anything else, or close the prompt to decline. Ctrl-C during approval cancels the run. `--allow-shell` requires an interactive terminal and keeps per-command approval. Pass `--no-shell` for a read-only session. Jarvis also uses read-only tools when input or standard error is redirected and approval is unavailable. On Windows, install [Git for Windows](https://git-scm.com/install/windows) to use Git Bash. macOS and Linux use `bash` from `PATH`.
+
+Jarvis removes provider keys and common credential variables from the Bash environment. Approved commands run with your operating system permissions in the current folder. They can access other files, use the network, or modify your system. Review the full command before approving. Shell commands default to a 30-second timeout and support up to 120 seconds. Timeouts trigger termination with a short cleanup delay. Windows uses Git Bash's bundled `timeout`. Detached descendants can survive cancellation. The Bash tool returns a bounded tail of the command’s output.
 
 ## Troubleshooting
 

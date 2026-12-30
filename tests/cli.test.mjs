@@ -118,6 +118,9 @@ test("Bash stays disabled for noninteractive and read-only runs, and declining l
   const declined = run(args, { cwd, mode: "decline", input: "no\n" });
   assert.equal(declined.status, 0, declined.stderr);
   assert.match(declined.stderr, /Shell command declined/);
+  const cancelled = run(args, { cwd, mode: "decline", input: "\x03" });
+  assert.equal(cancelled.status, 1, cancelled.stderr);
+  assert.match(cancelled.stderr, /approval cancelled/);
   assert.equal(existsSync(join(cwd, "command-ran.txt")), false);
 });
 

@@ -48,7 +48,7 @@ test("help and version run without credentials", () => {
   assert.match(help.stdout, /--yolo/);
   const version = run(["--version"]);
   assert.equal(version.status, 0, version.stderr);
-  assert.match(version.stdout, /^\d+\.\d+\.\d+\s*$/);
+  assert.equal(version.stdout.trim(), "1.1.0-rc.1");
 });
 
 test("missing keys, invalid providers, and noninteractive shell exit cleanly", () => {

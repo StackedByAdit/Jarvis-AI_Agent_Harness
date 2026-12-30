@@ -6,14 +6,12 @@ Jarvis is a terminal AI assistant for exploring codebases. Run `mypi` from a pro
 
 ## Install
 
-You need [Node.js 22 or newer](https://nodejs.org/en/download), npm, Git, and a provider API key. Use a supported Node.js LTS release. These commands build and install the package from the `feat/cli` branch on Windows, macOS, and Linux.
+You need [Node.js 22 or newer](https://nodejs.org/en/download), npm, Git, and a provider API key. Use a supported Node.js LTS release. These instructions cover the local `1.1.0-rc.1` candidate. Use a reviewed checkout containing that version or its tarball. The [main branch](https://github.com/StackedByAdit/Jarvis-AI_Agent_Harness) still contains 1.0.1 until this change is merged.
 
 ```sh
-git clone --branch feat/cli https://github.com/StackedByAdit/ClaudeCode.git
-cd ClaudeCode
 npm ci
 npm pack
-npm install -g ./stackedbyadit-jarvis-cli-1.0.1.tgz
+npm install -g ./stackedbyadit-jarvis-cli-1.1.0-rc.1.tgz
 mypi --version
 mypi --help
 ```

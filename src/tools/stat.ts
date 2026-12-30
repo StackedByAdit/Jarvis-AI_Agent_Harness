@@ -1,3 +1,4 @@
+import { relative } from "node:path";
 import { stat } from "node:fs/promises";
 import type { Tool } from "../types.ts";
 import { resolveWorkspacePath } from "./fsutil.ts";
@@ -25,11 +26,11 @@ export const statTool: Tool = {
     required: ["path"],
   },
   async execute(args) {
-    const target = await resolveWorkspacePath(String(args.path));
+    const target = await resolveWorkspacePath(args.path);
     const s = await stat(target);
     const type = s.isDirectory() ? "directory" : s.isFile() ? "file" : "other";
     return [
-      `path: ${target}`,
+      `path: ${relative(process.cwd(), target) || "."}`,
       `type: ${type}`,
       `size: ${s.size} bytes (${formatBytes(s.size)})`,
       `created: ${s.birthtime.toISOString()}`,

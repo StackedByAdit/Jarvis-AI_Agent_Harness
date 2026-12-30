@@ -64,7 +64,9 @@ export async function runAgent(opts: AgentOptions): Promise<void> {
         if (!tool) throw new Error(`unknown tool name ${call.name}`);
         result = await tool.execute(call.arguments);
       } catch (e) {
-        result = `Error ${e instanceof Error ? e.message : String(e)}`;
+        if (e instanceof Error && e.name === "AbortError") throw e;
+        const message = e instanceof Error ? e.message : String(e);
+        result = "Error " + message.replaceAll(process.cwd(), ".");
         isError = true;
       }
 

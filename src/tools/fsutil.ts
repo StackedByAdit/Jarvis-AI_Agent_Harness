@@ -123,7 +123,7 @@ export type WalkOptions = {
 export async function assertDirectory(root: string): Promise<void> {
   const info = await stat(root);
   if (!info.isDirectory()) {
-    throw new Error(`Not a directory: ${root}`);
+    throw new Error(`Not a directory: ${relative(process.cwd(), root) || "."}`);
   }
 }
 

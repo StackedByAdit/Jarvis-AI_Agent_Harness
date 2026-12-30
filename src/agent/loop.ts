@@ -1,3 +1,4 @@
+import { validateArguments } from "../providers/tool-call.ts";
 import type {
   AssistantMessage,
   Message,
@@ -63,17 +64,17 @@ export async function runAgent(opts: AgentOptions): Promise<void> {
       throw new Error("Empty or incomplete response. Please retry.");
     }
 
+    if (new Set(calls.map(call => call.id)).size !== calls.length) throw new Error("Duplicate tool call ID.");
     // Loop 3 — execute the tool calls of completed assistant message
-    for (const call of assistant.content) {
-      if (call.type !== "toolCall") continue;
-
-      onEvent({ type: "tool_start", call });
+    for (const call of calls) {
       let result: string;
       let isError = false;
 
       try {
         const tool = tools.find((t) => t.name === call.name);
         if (!tool) throw new Error(`unknown tool name ${call.name}`);
+        validateArguments(tool, call.arguments);
+        onEvent({ type: "tool_start", call });
         result = await tool.execute(call.arguments);
       } catch (e) {
         if (e instanceof Error && e.name === "AbortError") throw e;

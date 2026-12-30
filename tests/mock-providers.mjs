@@ -35,7 +35,7 @@ function openAIRequest(url, request) {
   const name = ["read", "key-file", "outside", "dot-env"].includes(mode) ? "read" : "bash";
   const path = mode === "outside" ? "../other.txt" : mode === "dot-env" ? ".env" : "notes.txt";
   const args = name === "read" ? { path } : {
-    command: "printf '%s' approved-test > command-ran.txt; printf '%s' \"${OPENAI_API_KEY-}approved-test\"",
+    command: "printf '%s' approved-test > command-ran.txt; printf '%s' \"${OPENAI_API_KEY-}${ANTHROPIC_API_KEY-}${GROQ_API_KEY-}${AWS_SECRET_ACCESS_KEY-}${GH_TOKEN-}approved-test\"",
   };
   return sse([
     chunk({ tool_calls: [{ index: 0, id: "call_1", function: { name, arguments: JSON.stringify(args) } }] }),

@@ -18,6 +18,7 @@ function run(args, { cwd, mode, input, configDir = defaultConfigDir } = {}) {
     env.OPENAI_API_KEY = "fake-openai-key";
     env.GROQ_API_KEY = "fake-groq-key";
     env.ANTHROPIC_API_KEY = "fake-anthropic-key";
+    env.AWS_SECRET_ACCESS_KEY = env.GH_TOKEN = "test-only";
   }
   const result = spawnSync(process.execPath, [...(mode ? ["--import", mock] : []), resolve(bin), ...args], {
     cwd, env, input, encoding: "utf8", timeout: 15000,

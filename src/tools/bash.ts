@@ -30,7 +30,9 @@ function runBash(command: string, timeoutMs: number): Promise<string> {
     const windows = process.platform === "win32";
     const env = { ...process.env };
     for (const key of Object.keys(env)) {
-      if (["GROQ_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"].includes(key.toUpperCase())) delete env[key];
+      if (/(^|_)(API_KEY|TOKEN|PASSWORD|SECRET|PRIVATE_KEY|ACCESS_KEY_ID|SECRET_ACCESS_KEY|CREDENTIALS)$/i.test(key)) {
+        delete env[key];
+      }
     }
     const child = spawn(findBash(), ["-c", command], {
       env,
@@ -93,13 +95,13 @@ export const bashTool: Tool = {
     type: "object",
     properties: {
       command: { type: "string", description: "The Bash command to run" },
-      timeout: { type: "number", description: "Timeout in seconds, up to 120 (default 30)" },
+      timeout: { type: "number", exclusiveMinimum: 0, maximum: 120, description: "Timeout in seconds, up to 120 (default 30)" },
     },
     required: ["command"],
   },
   async execute(args) {
-    const seconds = typeof args.timeout === "number" ? args.timeout : 30;
-    if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 120) {
+    const { timeout: seconds = 30 } = args;
+    if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0 || seconds > 120) {
       throw new Error("Bash timeout must be greater than 0 and at most 120 seconds.");
     }
     if (typeof args.command !== "string" || !args.command.trim() || args.command.includes("\0")) {

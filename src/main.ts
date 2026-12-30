@@ -18,6 +18,8 @@ Usage: mypi -p <prompt> [options]
       --key-file <path>  Load API keys for this run
       --remember-key-file <path>  Use this key file for future runs
       --forget-key-file  Stop using the remembered key file
+      --max-turns <n>    Model turns including final answer (default: 25)
+      --allow-shell      Require an interactive terminal, still approve each command
       --no-shell         Use read-only tools even in an interactive terminal
   -h, --help             Show this help
   -v, --version          Show the installed version`;
@@ -60,6 +62,7 @@ async function main() {
       prompt: { type: "string", short: "p" },
       provider: { type: "string", default: "groq" },
       model: { type: "string" },
+      "max-turns": { type: "string" },
       "key-file": { type: "string" },
       "remember-key-file": { type: "string" },
       "forget-key-file": { type: "boolean" },
@@ -95,6 +98,11 @@ async function main() {
     return;
   }
   if (!values.prompt?.trim()) throw new Error("Pass a prompt with -p. See mypi --help for examples and options.");
+  const limit = values["max-turns"];
+  const maxTurns = limit === undefined ? undefined : Number(limit);
+  if (limit !== undefined && (!/^\d+$/.test(limit) || !Number.isSafeInteger(maxTurns) || !maxTurns)) {
+    throw new Error("--max-turns must be a positive safe integer.");
+  }
   const interactive = process.stdin.isTTY && process.stderr.isTTY;
   if (values["allow-shell"] && !interactive) {
     throw new Error("--allow-shell requires an interactive terminal for command approval.");
@@ -121,6 +129,7 @@ async function main() {
   await runAgent({
     provider,
     model,
+    maxTurns,
     system,
     tools: shellEnabled ? [...tools, { ...bashTool, execute: approveShellCommand }] : tools,
     messages: [{ role: "user", content: values.prompt }],
